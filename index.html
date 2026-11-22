@@ -656,6 +656,11 @@
 						<input id="cloud_name" name="cloudName" type="text" maxlength="120" required>
 					</div>
 
+					<div class="form-group">
+						<label for="cloud_collection">Kolekcja (opcjonalnie)</label>
+						<select id="cloud_collection" name="collectionId"><option value="">Bez kolekcji</option></select>
+					</div>
+
 					<button id="convert_button" class="primary-button" type="submit" style="width: 100%; margin-top: 0.85rem;">
 						Prześlij i konwertuj
 					</button>
@@ -866,6 +871,7 @@
 		import {createProjectPanel} from "/assets/viewer-projects.js";
 		import {api} from "/assets/common.js";
 		import {previousLibraryView, libraryReturnUrl} from "/assets/library-navigation.js";
+		import {createImportCollectionPicker} from "/assets/import-collection.js";
 		import {createJobControls, checkJobCancellation} from "/assets/job-controls.js";
 		import {createCloudInfoPanel} from "/assets/cloud-info.js";
 		import {createViewerLayers} from "/assets/viewer-layers.js";
@@ -887,6 +893,8 @@
 		const importForm = document.getElementById("import_form");
 		const cloudFile = document.getElementById("cloud_file");
 		const cloudName = document.getElementById("cloud_name");
+		const cloudCollection = document.getElementById("cloud_collection");
+		const importCollection = createImportCollectionPicker(cloudCollection);
 		const cloudList = document.getElementById("cloud_list");
 		const cloudLoad = document.getElementById("cloud_load");
 		const cloudInfoButton = document.getElementById("cloud_info");
@@ -1349,6 +1357,9 @@
 			setOperationSectionExpanded(toggle, false);
 			toggle.addEventListener("click", () => {
 				setOperationSectionExpanded(toggle, toggle.getAttribute("aria-expanded") !== "true");
+				if (toggle.closest("form") === importForm && toggle.getAttribute("aria-expanded") === "true") {
+					refreshImportCollections();
+				}
 			});
 		}
 
@@ -1563,9 +1574,19 @@
 			return availableClouds;
 		}
 
-		function uploadCloud(file, name) {
+		async function refreshImportCollections() {
+			try {
+				const {collections} = await api("/api/collections");
+				importCollection.update(collections);
+			} catch (error) {
+				setImportStatus(`Nie udało się wczytać kolekcji. ${error.message}`, "error");
+			}
+		}
+
+		function uploadCloud(file, name, collectionId) {
 			return new Promise((resolve, reject) => {
 				const query = new URLSearchParams({ filename: file.name, name });
+				if (collectionId) query.set("collectionId", collectionId);
 				const request = new XMLHttpRequest();
 				request.open("POST", `/api/conversions?${query}`);
 				request.setRequestHeader("Content-Type", "application/octet-stream");
@@ -2028,6 +2049,7 @@
 			convertButton.disabled = true;
 			cloudFile.disabled = true;
 			cloudName.disabled = true;
+			cloudCollection.disabled = true;
 			importProgress.value = 0;
 			importLog.textContent = "";
 			logDetails.hidden = true;
@@ -2035,7 +2057,7 @@
 			importJobControls.update(queuedJob);
 
 			try {
-				const uploadedJob = queuedJob || await uploadCloud(file, name);
+				const uploadedJob = queuedJob || await uploadCloud(file, name, cloudCollection.value);
 				const completedJob = await waitForConversion(uploadedJob.id);
 				await refreshCloudList();
 				cloudList.value = completedJob.pointCloudUrl;
@@ -2043,6 +2065,7 @@
 				setImportStatus("Gotowe. Chmura została przekonwertowana i wczytana.");
 				cloudFile.value = "";
 				cloudName.value = "";
+				importCollection.reset();
 			} catch (error) {
 				importProgress.value = 0;
 				setImportStatus(error.message, error.cancelled ? "info" : "error");
@@ -2050,6 +2073,7 @@
 				convertButton.disabled = false;
 				cloudFile.disabled = false;
 				cloudName.disabled = false;
+				cloudCollection.disabled = false;
 			}
 		}
 

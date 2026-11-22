@@ -6,6 +6,7 @@ import {createCollections} from "./collections.js";
 import {createLibrarySelection} from "./library-selection.js";
 import {createProjectSharing} from "./project-sharing.js";
 import {rememberLibraryView, returningViewerCloud} from "./library-navigation.js";
+import {createImportCollectionPicker} from "./import-collection.js";
 const cloudInfo = createCloudInfoPanel({showPublicLink: true, onCollectionSelect(collection) {
   byId("search").value = "";
   byId("status_filter").value = "all";
@@ -46,6 +47,7 @@ const unavailableLegacyResults = new Set();
 const collectionPanel = createCollections({onFilterChange: render, onChanged: refresh, onError: error => toast(error.message)});
 const bulkSelection = createLibrarySelection({onChanged: refresh, onMessage: toast});
 const projectSharing = createProjectSharing({onChanged: refresh});
+const importCollection = createImportCollectionPicker(byId("upload_collection"));
 
 function toast(message) {
   byId("toast").textContent = message;
@@ -55,6 +57,7 @@ function toast(message) {
 }
 
 function openUpload() {
+  importCollection.update(collections);
   byId("upload_status").textContent = "";
   byId("upload_progress").hidden = true;
   byId("upload_dialog").showModal();
@@ -436,6 +439,7 @@ async function refresh() {
     projects = projectData.projects;
     collections = collectionData.collections;
     collectionPanel.update(collections, clouds);
+    importCollection.update(collections);
     render();
     renderProjects();
   } catch (error) {
@@ -471,6 +475,8 @@ byId("upload_form").addEventListener("submit", event => {
   const file = byId("upload_file").files[0];
   const form = new FormData(byId("upload_form"));
   const query = new URLSearchParams({filename: file.name, name: form.get("name"), visibility: form.get("visibility")});
+  if (form.get("collectionId")) query.set("collectionId", form.get("collectionId"));
+  byId("upload_collection").disabled = true;
   const request = new XMLHttpRequest();
   // Stream large source files straight into the application's upload directory.
   request.open("POST", `/api/conversions?${query}`);
@@ -488,6 +494,7 @@ byId("upload_form").addEventListener("submit", event => {
     if (request.status === 202) {
       byId("upload_dialog").close();
       byId("upload_form").reset();
+      importCollection.reset();
       byId("file_label").textContent = "LAS, LAZ, PLY, PTS lub PTX. Oryginał będzie dostępny do pobrania.";
       toast("Plik przesłany. Chmura oczekuje na konwersję.");
       await refresh();
@@ -496,7 +503,10 @@ byId("upload_form").addEventListener("submit", event => {
     } else byId("upload_status").textContent = data.errors?.[0]?.message || data.error || "Upload nie powiódł się.";
   });
   request.addEventListener("error", () => { byId("upload_status").textContent = "Utracono połączenie z serwerem."; });
-  request.addEventListener("loadend", () => { uploading = false; byId("upload_submit").disabled = false; });
+  request.addEventListener("loadend", () => {
+    uploading = false;
+    byId("upload_submit").disabled = byId("upload_collection").disabled = false;
+  });
   request.send(file);
 });
 

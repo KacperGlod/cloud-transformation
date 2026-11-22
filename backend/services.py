@@ -9,7 +9,8 @@ from .config import Settings
 from .formats import NORMALIZED_EXTENSIONS
 from .job_states import ACTIVE_STATUSES
 from .jobs import job_actions
-from .models import Cloud, ProcessingJob, User, iso_utc, utcnow
+from .models import Cloud, CloudCollection, ProcessingJob, User, iso_utc, utcnow
+from .collections import add_collection_clouds
 from .storage import child_path, download_filename, find_source, read_info, remove_directory, validate_potree
 
 
@@ -110,7 +111,8 @@ def job_json(job: ProcessingJob, cloud: Cloud, session, settings: Settings) -> d
     }
 
 
-def create_job(session, user: User, name: str, visibility: str, filename: str, *, kind="import", source=None, parameters=None):
+def create_job(session, user: User, name: str, visibility: str, filename: str, *, kind="import", source=None,
+               parameters=None, collection: CloudCollection | None = None):
     identifier = uuid.uuid4()
     cloud = Cloud(id=identifier, owner_id=user.id, name=name, visibility=visibility,
                   storage_key=str(identifier), source_file=filename,
@@ -122,6 +124,8 @@ def create_job(session, user: User, name: str, visibility: str, filename: str, *
     job = ProcessingJob(cloud_id=cloud.id, owner_id=user.id, kind=kind, status=cloud.status,
                         source_cloud_id=source.id if source else None, parameters=parameters or {})
     session.add(job)
+    if collection is not None:
+        add_collection_clouds(session, collection, [cloud.id], user)
     session.commit()
     return cloud, job
 

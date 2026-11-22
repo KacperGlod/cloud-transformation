@@ -55,6 +55,13 @@ New clouds have UUID identifiers and directories independent of their names.
 
 Cloud collections are optional, private groups in the library, independent of
 saved viewer projects. A cloud may belong to several collections or none.
+The library and viewer import forms offer **Kolekcja (opcjonalnie)**, defaulting
+to **Bez kolekcji**. Selecting a collection assigns the new cloud immediately,
+before conversion, without changing visibility. `POST /api/clouds` accepts an
+optional UUID `collectionId` form field; the streaming `POST /api/conversions`
+endpoint accepts the same query parameter. The server checks ownership and saves
+membership together with the cloud and job. Missing or inaccessible collections
+reject the import before creating records. No database migration is required.
 Use **Nowa kolekcja** to create an empty collection, then select clouds and choose
 **Dodaj wybrane**. The **Kolekcja** filter switches between all clouds, clouds
 without a collection, or a named collection. **Zarządzaj kolekcją** opens its

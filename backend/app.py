@@ -283,7 +283,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(400, "Dozwolone są pliki LAS, LAZ, PLY, PTS i PTX z prawidłową nazwą.")
         return filename
 
-    async def receive_upload(request, session, user, name, visibility, filename, chunks, declared_length=0):
+    async def receive_upload(request, session, user, name, visibility, filename, chunks, declared_length=0,
+                             collection_id: uuid.UUID | None = None):
         filename = upload_name(filename)
         extension = Path(filename).suffix.lower()
         if not settings.converter.is_file():
@@ -292,7 +293,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(503, f"Import {extension[1:].upper()} wymaga PDAL. Zainstaluj PDAL na serwerze i skonfiguruj PDAL_PATH.")
         if declared_length > settings.max_upload_bytes:
             raise HTTPException(413, "Plik przekracza dopuszczalny rozmiar uploadu.")
-        cloud, job = create_job(session, user, name, visibility, filename)
+        # Commit membership with the upload records; never hold this lock while receiving bytes.
+        with FileLock(str(settings.data_dir / "cloud-mutations.lock"), timeout=30):
+            collection = get_collection(session, collection_id, user) if collection_id else None
+            cloud, job = create_job(session, user, name, visibility, filename, collection=collection)
         work = child_path(settings.runtime_dir, str(job.id))
         work.mkdir()
         input_path = child_path(work, filename)
@@ -326,25 +330,29 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/clouds", status_code=202, response_model=JobRead)
     async def upload(request: Request, file: UploadFile = File(...), name: CloudName = Form(...),
-                     visibility: Visibility = Form(Visibility.PRIVATE), session=Depends(get_session)):
+                     visibility: Visibility = Form(Visibility.PRIVATE), collectionId: uuid.UUID | None = Form(None),
+                     session=Depends(get_session)):
         user = current_user(request, session)
         async def chunks():
             while chunk := await file.read(1024 * 1024):
                 yield chunk
         try:
-            return await receive_upload(request, session, user, name, visibility.value, file.filename, chunks(), file.size or 0)
+            return await receive_upload(request, session, user, name, visibility.value, file.filename, chunks(),
+                                        file.size or 0, collection_id=collectionId)
         finally:
             await file.close()
 
     @app.post("/api/conversions", status_code=202, include_in_schema=False)
     async def raw_upload(request: Request, filename: str, name: CloudName = Query(...),
-                         visibility: Visibility = Visibility.PRIVATE, session=Depends(get_session)):
+                         visibility: Visibility = Visibility.PRIVATE, collectionId: uuid.UUID | None = None,
+                         session=Depends(get_session)):
         user = current_user(request, session)
         try:
             length = int(request.headers.get("content-length", 0))
         except ValueError:
             raise HTTPException(400, "Nieprawidłowy rozmiar pliku.")
-        return await receive_upload(request, session, user, name, visibility.value, filename, request.stream(), length)
+        return await receive_upload(request, session, user, name, visibility.value, filename, request.stream(), length,
+                                    collection_id=collectionId)
 
     def operation_job(body, kind, request, session):
         with FileLock(str(settings.data_dir / "cloud-mutations.lock"), timeout=30):
