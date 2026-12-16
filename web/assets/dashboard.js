@@ -459,11 +459,55 @@ for (const button of sortButtons) {
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
 
-byId("upload_file").addEventListener("change", () => {
-  const file = byId("upload_file").files[0];
+const uploadFile = byId("upload_file");
+const uploadDropzone = uploadFile.closest(".dropzone");
+const uploadExtension = /\.(las|laz|ply|pts|ptx)$/i;
+let uploadDragDepth = 0;
+
+function resetUploadDrag() {
+  uploadDragDepth = 0;
+  uploadDropzone.classList.remove("is-dragover");
+}
+
+for (const type of ["dragenter", "dragover"]) {
+  uploadDropzone.addEventListener(type, event => {
+    if (!event.dataTransfer?.types.includes("Files")) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = uploading ? "none" : "copy";
+    if (uploading) return;
+    if (type === "dragenter") uploadDragDepth++;
+    uploadDropzone.classList.add("is-dragover");
+  });
+}
+uploadDropzone.addEventListener("dragleave", () => {
+  uploadDragDepth = Math.max(0, uploadDragDepth - 1);
+  if (!uploadDragDepth) resetUploadDrag();
+});
+uploadDropzone.addEventListener("drop", event => {
+  if (!event.dataTransfer?.types.includes("Files")) return;
+  event.preventDefault();
+  resetUploadDrag();
+  if (uploading) return;
+  const files = event.dataTransfer.files;
+  if (files.length !== 1) {
+    byId("upload_status").textContent = "Przeciągnij jeden plik chmury naraz.";
+    return;
+  }
+  if (!uploadExtension.test(files[0].name)) {
+    byId("upload_status").textContent = "Wybierz plik LAS, LAZ, PLY, PTS lub PTX.";
+    return;
+  }
+  uploadFile.files = files;
+  uploadFile.dispatchEvent(new Event("change", {bubbles: true}));
+});
+byId("upload_dialog").addEventListener("close", resetUploadDrag);
+
+uploadFile.addEventListener("change", () => {
+  const file = uploadFile.files[0];
   if (!file) return;
+  byId("upload_status").textContent = "";
   byId("file_label").textContent = `${file.name} · ${sizeLabel(file.size)}`;
-  if (!byId("upload_name").value) byId("upload_name").value = file.name.replace(/\.(las|laz|ply|pts|ptx)$/i, "").slice(0, 120);
+  if (!byId("upload_name").value) byId("upload_name").value = file.name.replace(uploadExtension, "").slice(0, 120);
 });
 byId("upload_form").addEventListener("submit", event => {
   event.preventDefault();
@@ -476,6 +520,8 @@ byId("upload_form").addEventListener("submit", event => {
   const form = new FormData(byId("upload_form"));
   const query = new URLSearchParams({filename: file.name, name: form.get("name"), visibility: form.get("visibility")});
   if (form.get("collectionId")) query.set("collectionId", form.get("collectionId"));
+  resetUploadDrag();
+  uploadFile.disabled = true;
   byId("upload_collection").disabled = true;
   const request = new XMLHttpRequest();
   // Stream large source files straight into the application's upload directory.
@@ -505,7 +551,7 @@ byId("upload_form").addEventListener("submit", event => {
   request.addEventListener("error", () => { byId("upload_status").textContent = "Utracono połączenie z serwerem."; });
   request.addEventListener("loadend", () => {
     uploading = false;
-    byId("upload_submit").disabled = byId("upload_collection").disabled = false;
+    byId("upload_submit").disabled = byId("upload_collection").disabled = uploadFile.disabled = false;
   });
   request.send(file);
 });

@@ -52,6 +52,9 @@ The library lists the signed-in user's uploads and processing results. It
 supports LAS/LAZ/PLY/PTS/PTX uploads, renaming, changing visibility, viewing job logs, and
 deleting a cloud's files while retaining its metadata. Cloud names need not be unique.
 New clouds have UUID identifiers and directories independent of their names.
+The library import dialog accepts a single LAS/LAZ/PLY/PTS/PTX file dropped
+anywhere in the green file area, with visual feedback while dragging. Clicking
+the area or using the file picker remains available.
 
 Cloud collections are optional, private groups in the library, independent of
 saved viewer projects. A cloud may belong to several collections or none.
